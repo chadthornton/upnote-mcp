@@ -1,0 +1,35 @@
+{
+  "name": "upnote-mcp",
+  "version": "1.0.0",
+  "description": "Model Context Protocol server for Upnote integration",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "upnote-mcp": "./index.ts"
+  },
+  "scripts": {
+    "start": "bun run index.ts",
+    "dev": "bun --watch index.ts",
+    "build": "bun build index.ts --outdir ./dist --target node",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "upnote",
+    "notes",
+    "productivity"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.1"
+  }
+}
