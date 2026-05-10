@@ -7,6 +7,13 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { exec } from "child_process";
 import { promisify } from "util";
+import {
+  listNotebooks,
+  listNotesInNotebook,
+  readNote,
+  searchNotes,
+  UpnoteDbError,
+} from "./sqlite.ts";
 
 const execAsync = promisify(exec);
 
@@ -231,6 +238,99 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           required: ["query"],
         },
       },
+      // ----- Read tools (SQLite-backed, read-only) ----------------------
+      {
+        name: "upnote_read_note",
+        description:
+          "Read a note's full contents (title, text, html, metadata) from the local Upnote SQLite DB. Provide either noteId or title. Read-only — does not modify the DB.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            noteId: {
+              type: "string",
+              description: "The note's unique identifier (preferred)",
+            },
+            title: {
+              type: "string",
+              description:
+                "Exact title (case-insensitive). If multiple notes match, returns the most recently updated.",
+            },
+            includeTrashed: {
+              type: "boolean",
+              description:
+                "Include trashed/deleted notes in the search (default: false)",
+              default: false,
+            },
+          },
+        },
+      },
+      {
+        name: "upnote_search_notes",
+        description:
+          "Substring search across note titles AND bodies in the local Upnote SQLite DB. Returns lightweight summaries (id, title, summary, updatedAt). Read-only counterpart to upnote_search (which only opens the UI).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            query: {
+              type: "string",
+              description: "Substring to match against title or body",
+            },
+            limit: {
+              type: "number",
+              description: "Max results to return (default 20, max 200)",
+              default: 20,
+            },
+            includeTrashed: {
+              type: "boolean",
+              description:
+                "Include trashed/deleted notes in results (default: false)",
+              default: false,
+            },
+          },
+          required: ["query"],
+        },
+      },
+      {
+        name: "upnote_list_notebooks",
+        description:
+          "List all notebooks (id, title, parent, timestamps) from the local Upnote SQLite DB. Read-only.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            includeDeleted: {
+              type: "boolean",
+              description: "Include soft-deleted notebooks (default: false)",
+              default: false,
+            },
+          },
+        },
+      },
+      {
+        name: "upnote_list_notes_in_notebook",
+        description:
+          "List notes in a specific notebook (id, title, summary, updatedAt). Read-only.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            notebookId: {
+              type: "string",
+              description: "The notebook's unique identifier",
+            },
+            limit: {
+              type: "number",
+              description: "Max results to return (default 50, max 500)",
+              default: 50,
+            },
+            includeTrashed: {
+              type: "boolean",
+              description:
+                "Include trashed/deleted notes in results (default: false)",
+              default: false,
+            },
+          },
+          required: ["notebookId"],
+        },
+      },
     ],
   };
 });
@@ -355,15 +455,104 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
+      // ----- Read tools (SQLite-backed) -----------------------------
+      case "upnote_read_note": {
+        const note = readNote({
+          noteId: typeof params.noteId === "string" ? params.noteId : undefined,
+          title: typeof params.title === "string" ? params.title : undefined,
+          includeTrashed: !!params.includeTrashed,
+        });
+        if (note === null) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `No note found for ${JSON.stringify({
+                  noteId: params.noteId,
+                  title: params.title,
+                })}`,
+              },
+            ],
+          };
+        }
+        return {
+          content: [
+            { type: "text", text: JSON.stringify(note, null, 2) },
+          ],
+        };
+      }
+
+      case "upnote_search_notes": {
+        if (typeof params.query !== "string") {
+          throw new Error("`query` (string) is required");
+        }
+        const results = searchNotes({
+          query: params.query,
+          limit: typeof params.limit === "number" ? params.limit : undefined,
+          includeTrashed: !!params.includeTrashed,
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ count: results.length, results }, null, 2),
+            },
+          ],
+        };
+      }
+
+      case "upnote_list_notebooks": {
+        const notebooks = listNotebooks({
+          includeDeleted: !!params.includeDeleted,
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                { count: notebooks.length, notebooks },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+
+      case "upnote_list_notes_in_notebook": {
+        if (typeof params.notebookId !== "string") {
+          throw new Error("`notebookId` (string) is required");
+        }
+        const results = listNotesInNotebook({
+          notebookId: params.notebookId,
+          limit: typeof params.limit === "number" ? params.limit : undefined,
+          includeTrashed: !!params.includeTrashed,
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                { count: results.length, notes: results },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+
       default:
         throw new Error(`Unknown tool: ${name}`);
     }
   } catch (error) {
+    const isDbError = error instanceof UpnoteDbError;
+    const prefix = isDbError ? "Upnote DB error" : "Error";
     return {
       content: [
         {
           type: "text",
-          text: `Error: ${error instanceof Error ? error.message : String(error)}`,
+          text: `${prefix}: ${error instanceof Error ? error.message : String(error)}`,
         },
       ],
       isError: true,

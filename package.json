@@ -12,7 +12,8 @@
     "start": "bun run index.ts",
     "dev": "bun --watch index.ts",
     "build": "bun build index.ts --outdir ./dist --target node",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "keywords": [
     "mcp",

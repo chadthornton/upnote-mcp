@@ -13,6 +13,7 @@ This MCP server provides comprehensive integration with Upnote, allowing you to:
 - **Custom Filters**: Access notes using custom filter IDs
 - **Dynamic Views**: Navigate to different Upnote sections (all notes, quick access, templates, trash, etc.)
 - **Search**: Search for notes across your Upnote library
+- **Read note contents** (new): Read titles, bodies, and metadata directly from Upnote's local SQLite DB — no UI roundtrip needed
 
 ## Installation
 
@@ -110,6 +111,62 @@ Search for notes in Upnote.
 - `query` (required): Search query string
 - `spaceId` (optional): Space identifier to search within
 
+## Read Tools (SQLite-backed)
+
+The tools above all trigger Upnote UI actions via `x-callback-url` — they
+can't return note contents to the AI assistant. The read tools below open
+Upnote's local SQLite DB **read-only** so the assistant can actually inspect
+and summarize note bodies, list notebook contents, and search across your
+library without opening a window.
+
+**Safety:** the DB is opened with `readonly: true` (zero risk of corrupting
+the live database). Upnote uses WAL mode, so concurrent reads work fine
+while Upnote is running. All queries are parameterized — no string
+concatenation against user input.
+
+**Default DB path** (macOS):
+`~/Library/Containers/com.getupnote.desktop/Data/Library/Application Support/UpNote/upnote.sqlite3`
+
+Override via the `UPNOTE_DB_PATH` environment variable if Upnote is
+installed somewhere unusual or you want to point the tools at a backup.
+
+### `upnote_read_note`
+Read a note's full contents (title, text, html, summary, timestamps,
+notebook + tag links, bookmarked/pinned flags) from the local SQLite DB.
+
+**Parameters:**
+- `noteId` (optional): The note's unique identifier (preferred)
+- `title` (optional): Exact title to match (case-insensitive). Returns the
+  most recently updated note if multiple match.
+- `includeTrashed` (optional, default `false`): Include trashed/deleted notes
+
+Provide either `noteId` or `title`.
+
+### `upnote_search_notes`
+Substring search across note titles AND bodies. Read-only counterpart to
+`upnote_search` (which only opens the UI). Returns lightweight summaries —
+call `upnote_read_note` for the full body.
+
+**Parameters:**
+- `query` (required): Substring to match against title or body
+- `limit` (optional, default `20`, max `200`): Max results
+- `includeTrashed` (optional, default `false`): Include trashed/deleted notes
+
+### `upnote_list_notebooks`
+List all notebooks (`id`, `title`, `parent`, timestamps).
+
+**Parameters:**
+- `includeDeleted` (optional, default `false`): Include soft-deleted notebooks
+
+### `upnote_list_notes_in_notebook`
+List notes in a specific notebook. Returns lightweight summaries — call
+`upnote_read_note` for the full body.
+
+**Parameters:**
+- `notebookId` (required): The notebook's unique identifier
+- `limit` (optional, default `50`, max `500`): Max results
+- `includeTrashed` (optional, default `false`): Include trashed/deleted notes
+
 ## Usage Examples
 
 Once configured with Claude Desktop, you can interact with Upnote using natural language:
@@ -144,6 +201,15 @@ bun run index.ts
 ```
 
 The server communicates via standard input/output (stdio) using the MCP protocol.
+
+### Tests
+
+```bash
+bun test
+```
+
+The test suite builds a fixture SQLite DB in a temp directory and exercises
+the read tools against it — your real Upnote DB is never touched.
 
 ## Platform Support
 
