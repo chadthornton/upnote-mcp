@@ -13,6 +13,7 @@ This MCP server provides comprehensive integration with Upnote, allowing you to:
 - **Custom Filters**: Access notes using custom filter IDs
 - **Dynamic Views**: Navigate to different Upnote sections (all notes, quick access, templates, trash, etc.)
 - **Search**: Search for notes across your Upnote library
+- **Read Notes**: List notebooks and notes, search note content and read full notes (read-only, from Upnote's local database)
 
 ## Installation
 
@@ -110,6 +111,44 @@ Search for notes in Upnote.
 - `query` (required): Search query string
 - `spaceId` (optional): Space identifier to search within
 
+### Reading notes (local database)
+
+Upnote's x-callback-url API can only trigger actions in the app; it never returns note content. The tools below instead read the local SQLite database that the Upnote desktop app keeps on macOS. The database is opened **read-only**, so these tools never change your notes or interfere with sync.
+
+The database is found automatically in:
+- `~/Library/Containers/com.getupnote.desktop/Data/Library/Application Support/UpNote/upnote.sqlite3` (Mac App Store build)
+- `~/Library/Application Support/UpNote/upnote.sqlite3`
+
+Set the `UPNOTE_DB_PATH` environment variable to use another location.
+
+### `upnote_list_notebooks`
+List all notebooks with their ID, parent notebook ID and number of notes.
+
+### `upnote_list_notes`
+List notes, most recently updated first.
+
+**Parameters:**
+- `notebookId` (optional): Only list notes in this notebook
+- `includeTrashed` (optional, default: false): Include notes in the trash
+- `limit` (optional, default: 50, max: 200): Maximum number of notes
+- `offset` (optional, default: 0): Number of notes to skip, for paging
+
+### `upnote_search_notes`
+Search note titles and content. Every word in the query must appear in the note. Matching ignores case for unaccented letters. Returns notes with a snippet around the match.
+
+**Parameters:**
+- `query` (required): Words to search for
+- `notebookId` (optional): Only search within this notebook
+- `includeTrashed` (optional, default: false): Include notes in the trash
+- `limit` (optional, default: 20, max: 200): Maximum number of results
+
+### `upnote_get_note`
+Read the full content of a note.
+
+**Parameters:**
+- `noteId` (required): The unique identifier of the note
+- `format` (optional, default: `text`): `text` for plain text or `html` for the note's HTML
+
 ## Usage Examples
 
 Once configured with Claude Desktop, you can interact with Upnote using natural language:
@@ -118,6 +157,8 @@ Once configured with Claude Desktop, you can interact with Upnote using natural 
 - "Open my notebook with ID abc123"
 - "Search for notes containing 'project ideas'"
 - "Create a new notebook called 'Research'"
+- "What did I write about the Q4 goals? Read me the note."
+- "List the notes in my Research notebook"
 - "Show me all notes tagged with 'important'"
 
 ## How It Works
