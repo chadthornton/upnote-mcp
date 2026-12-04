@@ -7,6 +7,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { exec } from "child_process";
 import { promisify } from "util";
+import { getNote, listNotebooks, listNotes, searchNotes } from "./notes-db";
 
 const execAsync = promisify(exec);
 
@@ -15,6 +16,9 @@ const execAsync = promisify(exec);
  *
  * Provides tools to interact with Upnote using x-callback-url endpoints.
  * This allows AI assistants to create notes, open notebooks, search, and more.
+ *
+ * Read tools (list/search/get) query Upnote's local SQLite database read-only,
+ * since the x-callback-url API cannot return note content.
  */
 
 const server = new Server(
@@ -57,6 +61,17 @@ function buildUrl(base: string, params: Record<string, any>): string {
     }
   });
   return url.toString();
+}
+
+function jsonResult(data: unknown) {
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(data, null, 2),
+      },
+    ],
+  };
 }
 
 // List available tools
@@ -231,6 +246,90 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           required: ["query"],
         },
       },
+      {
+        name: "upnote_list_notebooks",
+        description: "List all notebooks with their IDs, parent notebook and number of notes. Reads Upnote's local database (read-only).",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
+        name: "upnote_list_notes",
+        description: "List notes, most recently updated first, optionally within one notebook. Returns ID, title, notebooks, dates and a short snippet. Reads Upnote's local database (read-only).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            notebookId: {
+              type: "string",
+              description: "Only list notes in this notebook (ID from upnote_list_notebooks)",
+            },
+            includeTrashed: {
+              type: "boolean",
+              description: "Include notes in the trash",
+              default: false,
+            },
+            limit: {
+              type: "number",
+              description: "Maximum number of notes to return (default 50, max 200)",
+              default: 50,
+            },
+            offset: {
+              type: "number",
+              description: "Number of notes to skip, for paging",
+              default: 0,
+            },
+          },
+        },
+      },
+      {
+        name: "upnote_search_notes",
+        description: "Search note titles and content and return matching notes with a snippet around the match. Every word in the query must appear in the note (case-insensitive). Reads Upnote's local database (read-only). Use upnote_get_note to read a full note.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            query: {
+              type: "string",
+              description: "Words to search for",
+            },
+            notebookId: {
+              type: "string",
+              description: "Only search within this notebook",
+            },
+            includeTrashed: {
+              type: "boolean",
+              description: "Include notes in the trash",
+              default: false,
+            },
+            limit: {
+              type: "number",
+              description: "Maximum number of results (default 20, max 200)",
+              default: 20,
+            },
+          },
+          required: ["query"],
+        },
+      },
+      {
+        name: "upnote_get_note",
+        description: "Read the full content of a note by its ID. Reads Upnote's local database (read-only).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            noteId: {
+              type: "string",
+              description: "The unique identifier of the note",
+            },
+            format: {
+              type: "string",
+              enum: ["text", "html"],
+              description: "Return plain text (default) or the note's HTML",
+              default: "text",
+            },
+          },
+          required: ["noteId"],
+        },
+      },
     ],
   };
 });
@@ -353,6 +452,43 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             },
           ],
         };
+      }
+
+      case "upnote_list_notebooks": {
+        return jsonResult(listNotebooks());
+      }
+
+      case "upnote_list_notes": {
+        return jsonResult(
+          listNotes({
+            notebookId: params.notebookId as string | undefined,
+            includeTrashed: params.includeTrashed === true,
+            limit: params.limit as number | undefined,
+            offset: params.offset as number | undefined,
+          })
+        );
+      }
+
+      case "upnote_search_notes": {
+        if (typeof params.query !== "string") {
+          throw new Error("query is required");
+        }
+        return jsonResult(
+          searchNotes({
+            query: params.query,
+            notebookId: params.notebookId as string | undefined,
+            includeTrashed: params.includeTrashed === true,
+            limit: params.limit as number | undefined,
+          })
+        );
+      }
+
+      case "upnote_get_note": {
+        if (typeof params.noteId !== "string") {
+          throw new Error("noteId is required");
+        }
+        const format = params.format === "html" ? "html" : "text";
+        return jsonResult(getNote(params.noteId, format));
       }
 
       default:
