@@ -125,7 +125,7 @@ Once configured with Claude Desktop, you can interact with Upnote using natural 
 This MCP server uses Upnote's x-callback-url scheme to interact with the application. When a tool is invoked:
 
 1. The server constructs a properly formatted `upnote://` URL with the appropriate parameters
-2. The URL is executed using the system's `open` command (macOS)
+2. The URL is handed to the OS's URL handler (`open` on macOS, `xdg-open` on Linux, `rundll32` on Windows)
 3. Upnote receives the URL and performs the requested action
 4. The server returns a success message to the MCP client
 
@@ -133,7 +133,7 @@ This MCP server uses Upnote's x-callback-url scheme to interact with the applica
 
 - **Upnote**: Must be installed on your system
 - **Bun**: v1.3.5 or later
-- **macOS**: Currently uses the `open` command (macOS-specific)
+- **OS**: macOS, Linux (needs `xdg-open` and a registered `upnote://` handler) or Windows
 
 ## Development
 
@@ -143,11 +143,25 @@ To run the server directly:
 bun run index.ts
 ```
 
+To run the tests:
+
+```bash
+bun test
+```
+
 The server communicates via standard input/output (stdio) using the MCP protocol.
 
 ## Platform Support
 
-Currently optimized for macOS using the `open` command to trigger URL schemes. Support for other platforms may require modifications to the URL execution mechanism in the `executeUpnoteUrl` function.
+| OS | Command used |
+|---|---|
+| macOS | `open <url>` |
+| Linux | `xdg-open <url>` |
+| Windows | `rundll32 url.dll,FileProtocolHandler <url>` |
+
+The URL is passed as a single argument, never through a shell. On Linux, the Upnote package must register the `upnote://` scheme; check with `xdg-mime query default x-scheme-handler/upnote`.
+
+Query values are encoded with `encodeURIComponent`, so spaces become `%20` rather than `+`.
 
 ## Finding Upnote IDs
 

@@ -1,14 +1,11 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { exec } from "child_process";
-import { promisify } from "util";
-
-const execAsync = promisify(exec);
+import { buildUrl, executeUpnoteUrl } from "./upnote";
 
 /**
  * Upnote MCP Server
@@ -28,36 +25,6 @@ const server = new Server(
     },
   }
 );
-
-/**
- * Helper function to execute x-callback-url commands
- */
-async function executeUpnoteUrl(url: string): Promise<string> {
-  try {
-    // URL encode the entire URL to handle special characters
-    const encodedUrl = url.replace(/ /g, "%20");
-
-    // On macOS, use 'open' command to trigger the URL scheme
-    await execAsync(`open "${encodedUrl}"`);
-
-    return "Successfully executed Upnote command";
-  } catch (error) {
-    throw new Error(`Failed to execute Upnote command: ${error}`);
-  }
-}
-
-/**
- * Helper to build URL with parameters
- */
-function buildUrl(base: string, params: Record<string, any>): string {
-  const url = new URL(base);
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.append(key, String(value));
-    }
-  });
-  return url.toString();
-}
 
 // List available tools
 server.setRequestHandler(ListToolsRequestSchema, async () => {
