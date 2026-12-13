@@ -125,7 +125,7 @@ Once configured with Claude Desktop, you can interact with Upnote using natural 
 This MCP server uses Upnote's x-callback-url scheme to interact with the application. When a tool is invoked:
 
 1. The server constructs a properly formatted `upnote://` URL with the appropriate parameters
-2. The URL is handed to the OS's URL handler (`open` on macOS, `xdg-open` on Linux, `rundll32` on Windows)
+2. The URL is handed to the OS's URL handler (`open` on macOS, `gio open` or `xdg-open` on Linux, `rundll32` on Windows)
 3. Upnote receives the URL and performs the requested action
 4. The server returns a success message to the MCP client
 
@@ -133,7 +133,7 @@ This MCP server uses Upnote's x-callback-url scheme to interact with the applica
 
 - **Upnote**: Must be installed on your system
 - **Bun**: v1.3.5 or later
-- **OS**: macOS, Linux (needs `xdg-open` and a registered `upnote://` handler) or Windows
+- **OS**: macOS, Linux (needs `gio` or `xdg-open` and a registered `upnote://` handler) or Windows
 
 ## Development
 
@@ -156,10 +156,10 @@ The server communicates via standard input/output (stdio) using the MCP protocol
 | OS | Command used |
 |---|---|
 | macOS | `open <url>` |
-| Linux | `xdg-open <url>` |
+| Linux | `gio open <url>`, or `xdg-open <url>` if `gio` isn't installed |
 | Windows | `rundll32 url.dll,FileProtocolHandler <url>` |
 
-The URL is passed as a single argument, never through a shell. On Linux, the Upnote package must register the `upnote://` scheme; check with `xdg-mime query default x-scheme-handler/upnote`.
+The URL is passed as a single argument, never through a shell. On Linux, the Upnote package must register the `upnote://` scheme; check with `xdg-mime query default x-scheme-handler/upnote`. `gio` is tried first because MCP clients often start servers without desktop variables such as `XDG_CURRENT_DESKTOP`, and `xdg-open` then fails to find the handler.
 
 Query values are encoded with `encodeURIComponent`, so spaces become `%20` rather than `+`.
 

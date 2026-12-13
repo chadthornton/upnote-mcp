@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { buildUrl, openerCommand } from "./upnote";
+import { buildUrl, executeUpnoteUrl, openerCommands } from "./upnote";
 
 describe("buildUrl", () => {
   test("encodes spaces as %20, not +", () => {
@@ -30,21 +30,57 @@ describe("buildUrl", () => {
   });
 });
 
-describe("openerCommand", () => {
+describe("openerCommands", () => {
   const url = "upnote://x-callback-url/view?mode=all_notes&spaceId=1";
 
   test("macOS uses open", () => {
-    expect(openerCommand(url, "darwin")).toEqual({ file: "open", args: [url] });
+    expect(openerCommands(url, "darwin")).toEqual([{ file: "open", args: [url] }]);
   });
 
-  test("Linux uses xdg-open", () => {
-    expect(openerCommand(url, "linux")).toEqual({ file: "xdg-open", args: [url] });
+  test("Linux tries gio open, then xdg-open", () => {
+    expect(openerCommands(url, "linux")).toEqual([
+      { file: "gio", args: ["open", url] },
+      { file: "xdg-open", args: [url] },
+    ]);
   });
 
   test("Windows uses rundll32 with the URL as one argument", () => {
-    expect(openerCommand(url, "win32")).toEqual({
-      file: "rundll32",
-      args: ["url.dll,FileProtocolHandler", url],
+    expect(openerCommands(url, "win32")).toEqual([
+      { file: "rundll32", args: ["url.dll,FileProtocolHandler", url] },
+    ]);
+  });
+});
+
+describe.if(process.platform === "linux")("executeUpnoteUrl on Linux", () => {
+  const url = "upnote://x-callback-url/view?mode=all_notes";
+  const missing = () => Promise.reject(Object.assign(new Error("not found"), { code: "ENOENT" }));
+
+  test("stops at the first opener that works", async () => {
+    const calls: string[] = [];
+    await executeUpnoteUrl(url, async (file) => void calls.push(file));
+    expect(calls).toEqual(["gio"]);
+  });
+
+  test("falls back to xdg-open when gio is not installed", async () => {
+    const calls: string[] = [];
+    await executeUpnoteUrl(url, async (file) => {
+      calls.push(file);
+      if (file === "gio") return missing();
     });
+    expect(calls).toEqual(["gio", "xdg-open"]);
+  });
+
+  test("reports a real failure without trying the next opener", async () => {
+    const calls: string[] = [];
+    const run = async (file: string) => {
+      calls.push(file);
+      throw new Error("exit code 4");
+    };
+    await expect(executeUpnoteUrl(url, run)).rejects.toThrow("with gio: exit code 4");
+    expect(calls).toEqual(["gio"]);
+  });
+
+  test("says so when no opener is installed", async () => {
+    await expect(executeUpnoteUrl(url, missing)).rejects.toThrow("none of gio, xdg-open is installed");
   });
 });
